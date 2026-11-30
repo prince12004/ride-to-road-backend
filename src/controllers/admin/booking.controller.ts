@@ -17,6 +17,7 @@ import { viewableDocumentUrl } from "../../services/upload.service";
 import { bookingSummary } from "../../services/bookingSummary.service";
 import { amountReceived, balanceDue, syncPaymentStatus } from "../../services/payment.service";
 import { recordCouponUsage } from "../../services/coupon.service";
+import { applyAdminDiscount, totalBeforeAdminDiscount } from "../../services/adminDiscount.service";
 
 export const adminListBookings = asyncHandler(async (req: Request, res: Response) => {
   const { status, paymentStatus, car, customer, dateFrom, dateTo, page = "1", limit = "20" } = req.query as Record<string, string>;
@@ -249,7 +250,7 @@ export const adminEditBooking = asyncHandler(async (req: Request, res: Response)
       booking.dropTime = body.dropTime!;
       booking.durationHours = newHours;
       booking.baseAmount = newBase;
-      booking.totalAmount += delta;
+      applyAdminDiscount(booking, totalBeforeAdminDiscount(booking) + delta);
       changes.push(`Schedule changed to ${newHours} hrs; rental ${delta >= 0 ? "+" : "−"}₹${Math.abs(delta)}`);
     }
   }
@@ -264,6 +265,37 @@ export const adminEditBooking = asyncHandler(async (req: Request, res: Response)
     changedByAdmin: req.admin!.id,
   });
   await logActivity(req, { action: "booking_edited", module: "bookings", recordId: String(booking._id), meta: { changes } });
+  res.json({ success: true, data: booking });
+});
+
+export const adminApplyBookingDiscount = asyncHandler(async (req: Request, res: Response) => {
+  const { type, value } = req.body as { type: "AMOUNT" | "PERCENTAGE"; value: number };
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) throw new ApiError(404, "Booking not found.");
+
+  const amountBeforeDiscount = totalBeforeAdminDiscount(booking);
+  const previousDiscount = booking.adminDiscount?.amount ?? 0;
+  applyAdminDiscount(booking, amountBeforeDiscount, { type, value });
+  syncPaymentStatus(booking);
+  await booking.save();
+
+  const appliedAmount = booking.adminDiscount?.amount ?? 0;
+  const note = appliedAmount
+    ? `Admin discount applied: ${type === "PERCENTAGE" ? `${value}%` : `₹${value}`} (₹${appliedAmount}). Final payable ₹${booking.totalAmount}.`
+    : "Admin discount removed.";
+  await BookingStatusHistory.create({
+    booking: booking._id,
+    status: booking.status,
+    note,
+    changedByAdmin: req.admin!.id,
+  });
+  await logActivity(req, {
+    action: "booking_discount_updated",
+    module: "bookings",
+    recordId: String(booking._id),
+    meta: { type, value, previousDiscount, appliedAmount, totalAmount: booking.totalAmount },
+  });
+
   res.json({ success: true, data: booking });
 });
 
@@ -314,7 +346,7 @@ export const adminCloseBooking = asyncHandler(async (req: Request, res: Response
   };
   booking.kmPolicy = { kmPerDay: summary.kmPerDay, extraKmRate: summary.extraKmRate };
   booking.additionalCharges = (booking.additionalCharges ?? 0) + charge + otherCharges;
-  booking.totalAmount += charge + otherCharges;
+  applyAdminDiscount(booking, totalBeforeAdminDiscount(booking) + charge + otherCharges);
   booking.status = BookingStatus.COMPLETED;
   syncPaymentStatus(booking);
   await booking.save();
@@ -468,7 +500,7 @@ export const adminExtendBooking = asyncHandler(async (req: Request, res: Respons
   b.dropAt = newDropAt;
   b.durationHours = calculateDurationHours(b.pickupAt, newDropAt);
   b.extensionCharges = (b.extensionCharges ?? 0) + extensionAmount;
-  b.totalAmount += extensionAmount;
+  applyAdminDiscount(b, totalBeforeAdminDiscount(b) + extensionAmount);
   b.extensions.push({
     previousDropAt,
     newDropAt,

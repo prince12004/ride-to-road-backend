@@ -57,6 +57,12 @@ export interface IBookingExtension {
   createdAt: Date;
 }
 
+export interface IBookingAdminDiscount {
+  type: "AMOUNT" | "PERCENTAGE";
+  value: number;
+  amount: number;
+}
+
 export interface IBooking extends Document {
   bookingId: string;
   user?: Types.ObjectId;
@@ -82,6 +88,7 @@ export interface IBooking extends Document {
   additionalCharges: number;
   taxAmount: number;
   discountAmount: number;
+  adminDiscount?: IBookingAdminDiscount;
   securityDeposit: number;
   totalAmount: number;
   rates?: IBookingRates;
@@ -159,6 +166,14 @@ const bookingSchema = new Schema<IBooking>(
     additionalCharges: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
+    adminDiscount: {
+      type: {
+        type: String,
+        enum: ["AMOUNT", "PERCENTAGE"],
+      },
+      value: { type: Number, min: 0 },
+      amount: { type: Number, min: 0 },
+    },
     // Refundable deposit, already included in totalAmount.
     securityDeposit: { type: Number, default: 0 },
     kmPolicy: {

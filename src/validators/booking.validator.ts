@@ -147,6 +147,17 @@ export const editBookingSchema = z
     { message: "Give pickup and return date and time together", path: ["dropDate"] },
   );
 
+export const adminDiscountSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("AMOUNT"),
+    value: z.number().int().nonnegative().max(10_000_000),
+  }),
+  z.object({
+    type: z.literal("PERCENTAGE"),
+    value: z.number().nonnegative().max(100),
+  }),
+]);
+
 const km = z.number({ invalid_type_error: "Enter a number" }).nonnegative().max(1_000_000);
 
 export const closeBookingSchema = z
