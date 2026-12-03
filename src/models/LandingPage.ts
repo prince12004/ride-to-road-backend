@@ -16,7 +16,7 @@ export type LandingCarsMode = (typeof LANDING_CARS_MODES)[number];
 export const RESERVED_LANDING_SLUGS = new Set([
   "cars", "blogs", "about-us", "faq", "contact-us", "terms-and-conditions", "cancellation-policy",
   "refund-policy", "privacy-policy", "admin", "dashboard", "login", "book", "booking", "api",
-  "revalidate", "images", "brand",
+  "revalidate", "images", "brand", "invoice",
 ]);
 
 export interface ILandingFaq {

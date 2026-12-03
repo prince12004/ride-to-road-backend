@@ -188,3 +188,41 @@ export const documentNumbersSchema = z.object({
   dlNumber: dlNumberSchema.optional(),
   panNumber: panNumberSchema.optional(),
 });
+
+const requiredMoney = z.number({ required_error: "Enter an amount", invalid_type_error: "Enter an amount" }).int("Use whole rupees").nonnegative().max(10_000_000);
+
+export const damageSchema = z.object({
+  partyDescription: z.string().trim().min(3, "Describe the damage").max(300),
+  amount: requiredMoney.positive("Enter the damage amount"),
+});
+
+export const challanSchema = z.object({
+  challanNumber: z.string().trim().min(4, "Enter the challan number").max(40).regex(/^[A-Za-z0-9\/-]+$/, "Only letters, numbers, / and -"),
+  challanDate: dateStr,
+  amount: requiredMoney.positive("Enter the challan amount"),
+});
+
+export const securityDepositSchema = z.object({
+  amount: requiredMoney,
+  alreadyInTotal: z.boolean().optional(),
+});
+
+export const depositRefundSchema = z
+  .object({
+    amount: requiredMoney,
+    mode: z.enum(["CASH", "ONLINE"]),
+    reference: z.string().trim().max(60).optional(),
+    refundedAt: dateStr.optional(),
+    note: z.string().max(500).optional(),
+  })
+  .refine((v) => v.mode !== "ONLINE" || v.amount === 0 || /^[A-Za-z0-9-]{4,60}$/.test(v.reference ?? ""), {
+    message: "Enter the UTR / transaction ID of the refund",
+    path: ["reference"],
+  });
+
+export const kmAdjustmentSchema = z
+  .object({
+    km: z.number({ invalid_type_error: "Enter the km" }).int("Use whole km").min(-100_000).max(100_000),
+    reason: z.string().trim().max(300).optional(),
+  })
+  .refine((v) => v.km === 0 || (v.reason ?? "").length >= 3, { message: "Give a reason for the adjustment", path: ["reason"] });

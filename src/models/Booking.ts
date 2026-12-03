@@ -63,6 +63,51 @@ export interface IBookingAdminDiscount {
   amount: number;
 }
 
+/** Damage charged to the customer. */
+export interface IBookingDamage {
+  _id?: Types.ObjectId;
+  partyDescription: string;
+  amount: number;
+  addedBy?: Types.ObjectId;
+  createdAt: Date;
+}
+
+/** Traffic challan raised during the rental, charged to the customer. */
+export interface IBookingChallan {
+  _id?: Types.ObjectId;
+  challanNumber: string;
+  challanDate: Date;
+  amount: number;
+  addedBy?: Types.ObjectId;
+  createdAt: Date;
+}
+
+/** Security deposit settlement: what was paid back; the rest was kept against dues. */
+export interface IDepositRefund {
+  amount: number;
+  refundedAt: Date;
+  mode: "CASH" | "ONLINE";
+  reference?: string;
+  note?: string;
+  recordedBy?: Types.ObjectId;
+}
+
+/** Manual correction (+/-) to the km driven used for extra-km billing. */
+export interface IKmAdjustment {
+  km: number;
+  reason: string;
+  adjustedAt: Date;
+  adjustedBy?: Types.ObjectId;
+}
+
+/** Final invoice, issued once when the booking is completed. */
+export interface IBookingInvoice {
+  number: string;
+  issuedAt: Date;
+  /** Charges (deposit excluded) at issue time — if they differ later, the invoice shows as revised. */
+  issuedCharges: number;
+}
+
 export interface IBooking extends Document {
   bookingId: string;
   user?: Types.ObjectId;
@@ -90,6 +135,11 @@ export interface IBooking extends Document {
   discountAmount: number;
   adminDiscount?: IBookingAdminDiscount;
   securityDeposit: number;
+  damages: IBookingDamage[];
+  challans: IBookingChallan[];
+  depositRefund?: IDepositRefund;
+  kmAdjustment?: IKmAdjustment;
+  invoice?: IBookingInvoice;
   totalAmount: number;
   rates?: IBookingRates;
   kmPolicy?: IBookingKmPolicy;
@@ -176,6 +226,53 @@ const bookingSchema = new Schema<IBooking>(
     },
     // Refundable deposit, already included in totalAmount.
     securityDeposit: { type: Number, default: 0 },
+    damages: [
+      {
+        partyDescription: { type: String, required: true, trim: true },
+        amount: { type: Number, required: true, min: 0 },
+        addedBy: { type: Schema.Types.ObjectId, ref: "AdminUser" },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+    challans: [
+      {
+        challanNumber: { type: String, required: true, trim: true, uppercase: true },
+        challanDate: { type: Date, required: true },
+        amount: { type: Number, required: true, min: 0 },
+        addedBy: { type: Schema.Types.ObjectId, ref: "AdminUser" },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+    depositRefund: {
+      type: new Schema(
+        {
+          amount: { type: Number, required: true, min: 0 },
+          refundedAt: { type: Date, required: true },
+          mode: { type: String, enum: ["CASH", "ONLINE"], required: true },
+          reference: { type: String, trim: true },
+          note: { type: String },
+          recordedBy: { type: Schema.Types.ObjectId, ref: "AdminUser" },
+        },
+        { _id: false }
+      ),
+    },
+    kmAdjustment: {
+      type: new Schema(
+        {
+          km: { type: Number, required: true },
+          reason: { type: String, required: true },
+          adjustedAt: { type: Date, required: true },
+          adjustedBy: { type: Schema.Types.ObjectId, ref: "AdminUser" },
+        },
+        { _id: false }
+      ),
+    },
+    invoice: {
+      type: new Schema(
+        { number: { type: String, required: true }, issuedAt: { type: Date, required: true }, issuedCharges: { type: Number, required: true } },
+        { _id: false }
+      ),
+    },
     kmPolicy: {
       kmPerDay: { type: Number },
       extraKmRate: { type: Number },
@@ -272,6 +369,7 @@ bookingSchema.index({ car: 1, pickupAt: 1, dropAt: 1 });
 bookingSchema.index({ status: 1 });
 bookingSchema.index({ "payment.status": 1 });
 bookingSchema.index({ user: 1 });
+bookingSchema.index({ "invoice.number": 1 }, { unique: true, sparse: true });
 bookingSchema.index({ mobile: 1 });
 bookingSchema.index({ "payment.razorpayOrderId": 1 });
 

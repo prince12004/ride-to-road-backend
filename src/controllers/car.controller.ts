@@ -6,8 +6,8 @@ import { Location } from "../models/Location";
 import { Booking } from "../models/Booking";
 import { Setting } from "../models/Setting";
 import { DEFAULT_KM_PER_DAY, effectiveExtraKmRate } from "../services/priceCalculator.service";
-import { CarStatus, ACTIVE_BOOKING_STATUSES } from "../types/enums";
-import { isCarAvailable, combineDateAndTime } from "../services/availability.service";
+import { CarStatus } from "../types/enums";
+import { isCarAvailable, combineDateAndTime, holdsCarFilter } from "../services/availability.service";
 import { serializeCarSummary, serializeCarDetail } from "../utils/serializers";
 
 export const listCars = asyncHandler(async (req: Request, res: Response) => {
@@ -71,7 +71,7 @@ export const listCars = asyncHandler(async (req: Request, res: Response) => {
     if (dropAt > pickupAt) {
       const conflicts = await Booking.find({
         car: { $in: cars.map((c) => c._id) },
-        status: { $in: ACTIVE_BOOKING_STATUSES },
+        ...holdsCarFilter(),
         pickupAt: { $lt: dropAt },
         dropAt: { $gt: pickupAt },
       }).distinct("car");

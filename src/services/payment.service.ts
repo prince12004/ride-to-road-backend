@@ -12,8 +12,18 @@ export function amountReceived(booking: IBooking): number {
   return 0;
 }
 
+/**
+ * What the customer still owes. Until the deposit is settled it is part of the
+ * total. Once a deposit refund is recorded, the deposit stops being a charge:
+ * dues = (total − deposit) − (money received − money refunded).
+ */
 export function balanceDue(booking: IBooking): number {
-  return Math.max(0, booking.totalAmount - amountReceived(booking));
+  const received = amountReceived(booking);
+  if (booking.depositRefund) {
+    const charges = booking.totalAmount - (booking.securityDeposit ?? 0);
+    return Math.max(0, charges - (received - booking.depositRefund.amount));
+  }
+  return Math.max(0, booking.totalAmount - received);
 }
 
 /**
@@ -26,7 +36,7 @@ export function syncPaymentStatus(booking: IBooking): void {
   const received = amountReceived(booking);
   booking.payment.amountReceived = received;
 
-  if (received >= booking.totalAmount && booking.totalAmount > 0) {
+  if (received > 0 && booking.totalAmount > 0 && balanceDue(booking) === 0) {
     if (booking.payment.status !== PaymentStatus.PAID) booking.payment.paidAt = new Date();
     booking.payment.status = PaymentStatus.PAID;
     booking.payment.amount = received;

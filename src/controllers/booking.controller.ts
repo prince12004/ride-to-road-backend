@@ -122,9 +122,10 @@ export const initiateBooking = asyncHandler(async (req: Request, res: Response) 
     termsAcceptedAt: new Date(),
     homeDelivery: { requested: deliveryRequested, fee: deliveryFee, address: deliveryRequested ? deliveryAddr : undefined },
     specialRequest,
-    // COD confirms the booking right away (paid in cash at pickup). UPI QR
-    // stays payment-pending until an admin checks the uploaded screenshot.
-    status: isCod ? BookingStatus.CONFIRMED : BookingStatus.PAYMENT_PENDING,
+    // Nothing has been paid yet, so every new booking starts as Pending Payment.
+    // It becomes Confirmed when the admin records the money (cash at pickup, or
+    // the verified UPI screenshot). Pending COD bookings still hold the car.
+    status: BookingStatus.PAYMENT_PENDING,
     source: BookingSource.ONLINE,
     payment: {
       status: PaymentStatus.PENDING,
@@ -138,7 +139,7 @@ export const initiateBooking = asyncHandler(async (req: Request, res: Response) 
     booking: booking._id,
     status: booking.status,
     note: isCod
-      ? "Booking confirmed — Cash on Delivery, to be paid at pickup."
+      ? "Booking received — Cash on Delivery. Payment pending."
       : "Booking created — awaiting UPI payment screenshot.",
   });
 
@@ -258,6 +259,14 @@ export const getBookingByBookingId = asyncHandler(async (req: Request, res: Resp
     data.payment.collections = data.payment.collections.map(({ mode, method, amount, receivedAt }) => ({ mode, method, amount, receivedAt })) as typeof data.payment.collections;
   }
   delete (data as { documentNumbers?: unknown }).documentNumbers;
+  delete (data as { invoice?: unknown }).invoice;
+  data.damages?.forEach((d) => delete d.addedBy);
+  data.challans?.forEach((c) => delete c.addedBy);
+  if (data.depositRefund) {
+    delete data.depositRefund.recordedBy;
+    delete data.depositRefund.note;
+  }
+  if (data.kmAdjustment) delete data.kmAdjustment.adjustedBy;
   if (data.closure) {
     delete data.closure.notes;
     delete data.closure.closedBy;

@@ -22,7 +22,7 @@ export const adminGetDashboardStats = asyncHandler(async (_req: Request, res: Re
     // have no amountReceived, so their total stands in for it.
     Booking.aggregate([
       { $match: { "payment.status": { $in: [PaymentStatus.PAID, PaymentStatus.PARTIALLY_PAID] } } },
-      { $group: { _id: null, total: { $sum: { $ifNull: ["$payment.amountReceived", "$totalAmount"] } } } },
+      { $group: { _id: null, total: { $sum: { $subtract: [{ $ifNull: ["$payment.amountReceived", "$totalAmount"] }, { $ifNull: ["$depositRefund.amount", 0] }] } } } },
     ]),
     Booking.find().populate("car", "name brand").sort("-createdAt").limit(8),
     User.find().sort("-createdAt").limit(8).select("name mobile createdAt"),
@@ -35,7 +35,7 @@ export const adminGetDashboardStats = asyncHandler(async (_req: Request, res: Re
     {
       $group: {
         _id: { $dateToString: { format: "%Y-%m-%d", date: "$payment.paidAt" } },
-        total: { $sum: { $ifNull: ["$payment.amountReceived", "$totalAmount"] } },
+        total: { $sum: { $subtract: [{ $ifNull: ["$payment.amountReceived", "$totalAmount"] }, { $ifNull: ["$depositRefund.amount", 0] }] } },
         count: { $sum: 1 },
       },
     },

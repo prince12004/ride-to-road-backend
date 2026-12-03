@@ -18,6 +18,7 @@ import { bookingSummary } from "../../services/bookingSummary.service";
 import { amountReceived, balanceDue, syncPaymentStatus } from "../../services/payment.service";
 import { recordCouponUsage } from "../../services/coupon.service";
 import { applyAdminDiscount, totalBeforeAdminDiscount } from "../../services/adminDiscount.service";
+import { attachInvoice, buildInvoice } from "../../services/invoice.service";
 
 export const adminListBookings = asyncHandler(async (req: Request, res: Response) => {
   const { status, paymentStatus, car, customer, dateFrom, dateTo, page = "1", limit = "20" } = req.query as Record<string, string>;
@@ -329,8 +330,10 @@ export const adminCloseBooking = asyncHandler(async (req: Request, res: Response
   if (Number.isNaN(when.getTime())) throw new ApiError(400, "Invalid closure date/time.");
 
   const summary = await bookingSummary(booking);
-  const { extraKm, charge } = extraKmCharge(driven, summary.includedKm, summary.extraKmRate);
+  const adjustment = booking.kmAdjustment?.km ?? 0;
+  const { extraKm, charge } = extraKmCharge(Math.max(0, driven + adjustment), summary.includedKm, summary.extraKmRate);
 
+  booking.payment.amountReceived = amountReceived(booking); // pin before the total changes
   booking.closure = {
     closedAt: when,
     odometerStart,
@@ -349,6 +352,7 @@ export const adminCloseBooking = asyncHandler(async (req: Request, res: Response
   applyAdminDiscount(booking, totalBeforeAdminDiscount(booking) + charge + otherCharges);
   booking.status = BookingStatus.COMPLETED;
   syncPaymentStatus(booking);
+  const invoiceNumber = await attachInvoice(booking);
   await booking.save();
 
   const inrS = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -357,9 +361,10 @@ export const adminCloseBooking = asyncHandler(async (req: Request, res: Response
     status: BookingStatus.COMPLETED,
     note:
       `Booking closed. ${Math.round(driven)} km driven (${summary.includedKm} km included)` +
+      (adjustment ? `, adjusted ${adjustment > 0 ? "+" : ""}${adjustment} km` : "") +
       (extraKm > 0 ? `, ${extraKm} extra km × ${inrS(summary.extraKmRate)} = ${inrS(charge)}` : "") +
       (otherCharges > 0 ? `; other charges ${inrS(otherCharges)}${otherChargesNote ? ` (${otherChargesNote})` : ""}` : "") +
-      `. Balance due ${inrS(balanceDue(booking))}.` +
+      `. Balance due ${inrS(balanceDue(booking))}. Final invoice ${invoiceNumber} generated.` +
       (notes ? ` — ${notes}` : ""),
     changedByAdmin: req.admin!.id,
   });
@@ -410,8 +415,10 @@ export const adminUpdateBookingStatus = asyncHandler(async (req: Request, res: R
   }
 
   booking.status = status;
+  // Completing from the status dropdown also issues the final invoice.
+  const invoiceNote = status === BookingStatus.COMPLETED && !booking.invoice?.number ? `Final invoice ${await attachInvoice(booking)} generated.` : "";
   await booking.save();
-  await BookingStatusHistory.create({ booking: booking._id, status, note, changedByAdmin: req.admin!.id });
+  await BookingStatusHistory.create({ booking: booking._id, status, note: [note, invoiceNote].filter(Boolean).join(" "), changedByAdmin: req.admin!.id });
   await logActivity(req, { action: "booking_status_updated", module: "bookings", recordId: String(booking._id), meta: { status } });
 
   res.json({ success: true, data: booking });
@@ -539,7 +546,10 @@ export const adminExtendBooking = asyncHandler(async (req: Request, res: Respons
 /** Confirms a payment-pending booking once it is fully paid. */
 async function confirmIfPaid(booking: IBooking): Promise<boolean> {
   const waiting = booking.status === BookingStatus.PAYMENT_PENDING || booking.status === BookingStatus.PAYMENT_FAILED;
-  if (!waiting || booking.payment.status !== PaymentStatus.PAID) return false;
+  // Cash on Delivery: any money received (advance or full) confirms the booking.
+  // Other methods need the full amount.
+  const codAdvance = booking.payment.method === PaymentMethod.COD && booking.payment.status === PaymentStatus.PARTIALLY_PAID;
+  if (!waiting || (booking.payment.status !== PaymentStatus.PAID && !codAdvance)) return false;
   const available = await isCarAvailable({ carId: booking.car, pickupAt: booking.pickupAt, dropAt: booking.dropAt, excludeBookingId: booking._id });
   if (!available) throw new ApiError(409, "This car now has another confirmed booking for these dates. Contact the customer before confirming.");
   booking.status = BookingStatus.CONFIRMED;
@@ -794,4 +804,10 @@ export const adminCreateOfflineBooking = asyncHandler(async (req: Request, res: 
   await logActivity(req, { action: "offline_booking_created", module: "bookings", recordId: String(booking._id) });
 
   res.status(201).json({ success: true, data: booking });
+});
+
+export const adminGetInvoice = asyncHandler(async (req: Request, res: Response) => {
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) throw new ApiError(404, "Booking not found.");
+  res.json({ success: true, data: await buildInvoice(booking) });
 });

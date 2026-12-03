@@ -1,6 +1,17 @@
 import { Types } from "mongoose";
 import { Booking } from "../models/Booking";
-import { ACTIVE_BOOKING_STATUSES } from "../types/enums";
+import { ACTIVE_BOOKING_STATUSES, BookingStatus, PaymentMethod } from "../types/enums";
+
+/**
+ * Bookings that reserve their car: confirmed / assigned / active ones, and
+ * Cash-on-Delivery bookings waiting for payment at pickup (otherwise a second
+ * customer could book the same car for the same dates).
+ */
+export function holdsCarFilter() {
+  return {
+    $or: [{ status: { $in: ACTIVE_BOOKING_STATUSES } }, { status: BookingStatus.PAYMENT_PENDING, "payment.method": PaymentMethod.COD }],
+  };
+}
 
 interface AvailabilityParams {
   carId: string | Types.ObjectId;
@@ -13,7 +24,7 @@ interface AvailabilityParams {
 export async function isCarAvailable({ carId, pickupAt, dropAt, excludeBookingId }: AvailabilityParams): Promise<boolean> {
   const query: Record<string, unknown> = {
     car: carId,
-    status: { $in: ACTIVE_BOOKING_STATUSES },
+    ...holdsCarFilter(),
     pickupAt: { $lt: dropAt },
     dropAt: { $gt: pickupAt },
   };

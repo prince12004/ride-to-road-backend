@@ -5,12 +5,14 @@ export function totalBeforeAdminDiscount(booking: IBooking): number {
   return booking.totalAmount + (booking.adminDiscount?.amount ?? 0);
 }
 
+const sum = (items?: { amount: number }[]) => (items ?? []).reduce((s, i) => s + i.amount, 0);
+
 /**
- * The part of a total an admin discount can reduce: everything except the
- * refundable security deposit (that is returned in full, never discounted).
+ * The part of a total an admin discount can reduce: rental charges only — not
+ * the refundable security deposit, and not damage or challan recoveries.
  */
-export function discountableAmount(booking: Pick<IBooking, "securityDeposit">, amountBeforeDiscount: number): number {
-  return Math.max(0, amountBeforeDiscount - (booking.securityDeposit ?? 0));
+export function discountableAmount(booking: Pick<IBooking, "securityDeposit" | "damages" | "challans">, amountBeforeDiscount: number): number {
+  return Math.max(0, amountBeforeDiscount - (booking.securityDeposit ?? 0) - sum(booking.damages) - sum(booking.challans));
 }
 
 /**

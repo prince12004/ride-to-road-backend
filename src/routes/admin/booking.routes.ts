@@ -2,7 +2,8 @@ import { Router } from "express";
 import * as adminBookingController from "../../controllers/admin/booking.controller";
 import { requirePermission } from "../../middleware/adminAuth";
 import { validateBody } from "../../middleware/validate";
-import { offlineBookingSchema, extendBookingSchema, extendQuoteSchema, reviewPaymentSchema, rejectPaymentSchema, collectPaymentSchema, editBookingSchema, closeBookingSchema, deleteBookingSchema, adminDiscountSchema } from "../../validators/booking.validator";
+import * as settlement from "../../controllers/admin/bookingSettlement.controller";
+import { damageSchema, challanSchema, securityDepositSchema, depositRefundSchema, kmAdjustmentSchema, offlineBookingSchema, extendBookingSchema, extendQuoteSchema, reviewPaymentSchema, rejectPaymentSchema, collectPaymentSchema, editBookingSchema, closeBookingSchema, deleteBookingSchema, adminDiscountSchema } from "../../validators/booking.validator";
 
 const router = Router();
 router.use(requirePermission("bookings"));
@@ -23,5 +24,15 @@ router.post("/:id/extend", validateBody(extendBookingSchema), adminBookingContro
 router.post("/:id/payment/verify", validateBody(reviewPaymentSchema), adminBookingController.adminVerifyPayment);
 router.post("/:id/payment/reject", validateBody(rejectPaymentSchema), adminBookingController.adminRejectPayment);
 router.post("/:id/cancel", adminBookingController.adminCancelBooking);
+
+router.get("/:id/invoice", adminBookingController.adminGetInvoice);
+router.put("/:id/km-adjustment", validateBody(kmAdjustmentSchema), settlement.setKmAdjustment);
+router.post("/:id/damages", validateBody(damageSchema), settlement.addDamage);
+router.delete("/:id/damages/:itemId", settlement.removeDamage);
+router.post("/:id/challans", validateBody(challanSchema), settlement.addChallan);
+router.delete("/:id/challans/:itemId", settlement.removeChallan);
+router.put("/:id/security-deposit", validateBody(securityDepositSchema), settlement.setSecurityDeposit);
+router.put("/:id/deposit-refund", validateBody(depositRefundSchema), settlement.setDepositRefund);
+router.delete("/:id/deposit-refund", settlement.removeDepositRefund);
 
 export default router;

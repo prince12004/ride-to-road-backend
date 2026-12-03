@@ -28,7 +28,25 @@ export async function bookingSummary(booking: IBooking) {
   const cashReceived = collections.filter((c) => c.mode === "CASH").reduce((s, c) => s + c.amount, 0);
   const onlineReceived = collections.filter((c) => c.mode === "ONLINE").reduce((s, c) => s + c.amount, 0);
 
+  const received = amountReceived(booking);
+  const deposit = booking.securityDeposit ?? 0;
+  // Refund that would leave nothing owed either way (before it is recorded).
+  const maxRefund = Math.max(0, Math.min(deposit, received));
+  const suggestedRefund = Math.max(0, Math.min(maxRefund, deposit - booking.totalAmount + received));
+
+  // After settlement: money kept beyond the charges is still owed back.
+  const owedToCustomer = booking.depositRefund
+    ? Math.max(0, received - booking.depositRefund.amount - (booking.totalAmount - deposit))
+    : Math.max(0, received - booking.totalAmount);
+
   return {
+    owedToCustomer,
+    damageTotal: (booking.damages ?? []).reduce((s, d) => s + d.amount, 0),
+    challanTotal: (booking.challans ?? []).reduce((s, c) => s + c.amount, 0),
+    depositRefunded: booking.depositRefund?.amount ?? 0,
+    depositRetained: booking.depositRefund ? Math.max(0, deposit - booking.depositRefund.amount) : 0,
+    maxRefund,
+    suggestedRefund,
     durationHours: booking.durationHours,
     durationDays: Math.floor(booking.durationHours / 24),
     durationRemainderHours: booking.durationHours % 24,
@@ -37,7 +55,7 @@ export async function bookingSummary(booking: IBooking) {
     kmPerDay: kmPolicy.kmPerDay,
     extraKmRate: kmPolicy.extraKmRate,
     includedKm: includedKm(booking.durationHours, kmPolicy.kmPerDay),
-    amountReceived: amountReceived(booking),
+    amountReceived: received,
     cashReceived,
     onlineReceived,
     balanceDue: balanceDue(booking),

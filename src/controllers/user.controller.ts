@@ -1,3 +1,4 @@
+import { buildInvoice } from "../services/invoice.service";
 import { Request, Response } from "express";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ApiError } from "../utils/ApiError";
@@ -54,8 +55,25 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
   res.json({ success: true, data: user });
 });
 
+/**
+ * Bookings this customer owns: made from their account, or entered by the
+ * admin (offline, no account attached) under their verified mobile number.
+ */
+async function ownedBookings(userId: string) {
+  const user = await User.findById(userId).select("mobile isVerifiedMobile").lean();
+  const own: Record<string, unknown>[] = [{ user: userId }];
+  if (user?.isVerifiedMobile && user.mobile) own.push({ user: null, mobile: user.mobile });
+  return { $or: own };
+}
+
+export const getMyInvoice = asyncHandler(async (req: Request, res: Response) => {
+  const booking = await Booking.findOne({ bookingId: req.params.bookingId, ...(await ownedBookings(req.user!.id)) });
+  if (!booking) throw new ApiError(404, "No invoice found for this booking on your account.");
+  res.json({ success: true, data: await buildInvoice(booking) });
+});
+
 export const listMyBookingHistory = asyncHandler(async (req: Request, res: Response) => {
-  const bookings = await Booking.find({ user: req.user!.id })
+  const bookings = await Booking.find(await ownedBookings(req.user!.id))
     .populate("car", "name brand slug mainImage pricePerDay")
     .sort("-createdAt");
   res.json({ success: true, data: bookings });
